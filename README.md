@@ -9,10 +9,11 @@ authority, registry, or protocol component.
 ```mermaid
 graph LR
     subgraph "sead-service (Docker network)"
-        GW[gateway:30080 HTTPS]
-        SC[sead-core :50051 gRPC]
-        ES[edge-service :50055 gRPC]
-        SG[storage-gateway :50052 gRPC]
+        GW[gateway :30080 — single HTTPS surface]
+        SC[sead-core :50051 gRPC-only]
+        ES[edge-service :50055 gRPC-only]
+        GW -.->|internal gRPC| SC
+        GW -.->|internal gRPC| ES
     end
 
     subgraph "sead-explorer (Docker compose)"
@@ -21,10 +22,14 @@ graph LR
         UI[React UI / nginx]
     end
 
-    API -->|polling via gateway| GW
+    API -->|polling, HTTPS + Bearer| GW
     API -->|asyncpg| DB
     UI -->|HTTP /api| API
 ```
+
+> After the Go-gateway migration the C++ services (sead-core, edge-service,
+> and the former storage-gateway / verifier) publish **no HTTP ports** and are
+> reached only through the gateway's single HTTPS surface on `:30080`.
 
 ## Deploy
 
@@ -94,10 +99,11 @@ browsers / monitoring:
 | API (FastAPI) | `8086` → `8086` | `/health`, `/api/v1/*`, `/metrics` | |
 | PostgreSQL | not published | `5432` on `sead-network` | reachable only from the API |
 
-`8086/tcp` and `3000/tcp` are the only public ports. The explorer reaches
-sead-core, edge-service, storage-gateway, and verifier over the Docker network
-internally; those service ports should **not** be exposed publicly. If the UI
-and API are only used locally, both can stay closed to the internet.
+`8086/tcp` and `3000/tcp` are the only public ports. The explorer reaches every
+SEAD service through the **gateway's single HTTPS surface** (`:30080`) — the
+gRPC ports of sead-core, edge-service, and the collapsed storage/verifier are
+internal to `sead-network` and must **not** be exposed publicly. If the UI and
+API are only used locally, both public ports can stay closed to the internet.
 
 ### Configuration
 
