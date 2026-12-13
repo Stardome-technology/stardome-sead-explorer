@@ -121,7 +121,6 @@ defaults):
 | `STORAGE_GATEWAY_URL` | No | `https://gateway:30080` | storage-gateway endpoint (via gateway) |
 | `VERIFIER_URL` | No | `https://gateway:30080` | verifier/auth endpoint (collapsed into gateway) |
 | `SEAD_AUTH_SECRET` | No | — | Shared secret for gateway requests. The gateway requires a Bearer token on all endpoints except `/health`; set this to the gateway's `SEAD_AUTH_SECRET` so the frontier-walk ingestion is accepted. If empty, no Authorization header is sent (for gateways with auth disabled). Passed to the container via `env_file: .env` |
-| `SEAD_GATEWAY_TOKEN` | No | — | Legacy name passed by the compose `environment:` block; the API reads the gateway Bearer secret from `SEAD_AUTH_SECRET` (above) |
 | `SEAD_CA_CERT` | No | `/etc/explorer/certs/ca.crt` | Trust anchor for a self-signed/private-CA gateway TLS cert. A `./certs` directory is mounted read-only at `/etc/explorer/certs`; leave empty to use the system trust store |
 | `NODE_NAMES` | No | — | Maps human-readable node names to SEAD edge_id hex values. Format: `NAME=hex,NAME=hex` (comma-separated `name=edge_id_hex` pairs) |
 | `IPFS_API_URL` | No | `https://ipfs.stardome.cloud` | IPFS node API endpoint |

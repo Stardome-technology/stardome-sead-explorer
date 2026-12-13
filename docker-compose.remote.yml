@@ -54,11 +54,9 @@ services:
       # Gateway public HTTPS (https://<node>:30080) requires an `Authorization:
       # Bearer` matching the gateway's shared secret on every request except
       # /health. The API reads that secret from SEAD_AUTH_SECRET, which is
-      # injected via `env_file: .env` above — set it there. SEAD_GATEWAY_TOKEN
-      # below is a legacy name kept for compatibility; the current API image
-      # does not read it. This is NOT a cross-org token — cross-org access is
-      # authorized by the SEAD DAG, not a shared transport secret.
-      - SEAD_GATEWAY_TOKEN=${SEAD_GATEWAY_TOKEN:-}
+      # injected via `env_file: .env` above — set it there. This is NOT a
+      # cross-org token — cross-org access is authorized by the SEAD DAG, not
+      # a shared transport secret.
       - OBSERVER_ORG_ID=${OBSERVER_ORG_ID:-}
       - OBSERVER_NODE_ID=${OBSERVER_NODE_ID:-}
       - IPFS_API_URL=${IPFS_API_URL:-https://ipfs.stardome.cloud}
