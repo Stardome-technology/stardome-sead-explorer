@@ -1,4 +1,18 @@
 # Remote compose file — pulls pre-built images from ghcr.io.
+# The two explorer images are published by CI: git tag vX.Y.Z -> :X.Y.Z
+# (immutable release tag), push to main -> :latest; feature branches publish
+# nothing. Every tag is a multi-arch manifest list (linux/amd64, linux/arm64),
+# so docker pull resolves the right image on each host automatically.
+# This file tracks :latest; to pin an immutable release, edit the two `image:`
+# lines below to the desired :X.Y.Z tag.
+# Env contract:
+#   - env_file: .env (repo root) — cp .env.example .env, then set at minimum
+#     SEAD_CORE_URL and DATABASE_URL (compose refuses to start without them).
+#   - DATABASE_URL must match the bundled db service credentials below:
+#     postgresql://explorer:***@sead-explorer-db:5432/sead_explorer
+#   - Gateway Bearer auth is provided to the API via SEAD_AUTH_SECRET in .env.
+#   - Ports: UI 3000->80 and API 8086->8086 are published; PostgreSQL stays
+#     internal on sead-network (5432, reachable only from the API).
 # Usage: docker compose -f docker-compose.remote.yml up -d
 
 services:
@@ -37,12 +51,13 @@ services:
       # https:// with a self-signed/private CA (single-side TLS). Point at the
       # mounted ca.crt; leave empty to use the system trust store.
       - SEAD_CA_CERT=${SEAD_CA_CERT:-/etc/explorer/certs/ca.crt}
-      # Gateway public HTTPS (https://<node>:30080) requires `Authorization:
-      # Bearer` matching the gateway's GATEWAY_AUTH_SECRET (or an edge token) on
-      # every request. If the explorer reaches the SEAD services via the gateway,
-      # set the same value here and include a Bearer header in the API's outbound
-      # calls. This is NOT a cross-org token — cross-org access is authorized by
-      # the SEAD DAG, not a shared transport secret.
+      # Gateway public HTTPS (https://<node>:30080) requires an `Authorization:
+      # Bearer` matching the gateway's shared secret on every request except
+      # /health. The API reads that secret from SEAD_AUTH_SECRET, which is
+      # injected via `env_file: .env` above — set it there. SEAD_GATEWAY_TOKEN
+      # below is a legacy name kept for compatibility; the current API image
+      # does not read it. This is NOT a cross-org token — cross-org access is
+      # authorized by the SEAD DAG, not a shared transport secret.
       - SEAD_GATEWAY_TOKEN=${SEAD_GATEWAY_TOKEN:-}
       - OBSERVER_ORG_ID=${OBSERVER_ORG_ID:-}
       - OBSERVER_NODE_ID=${OBSERVER_NODE_ID:-}

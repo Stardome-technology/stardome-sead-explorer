@@ -28,20 +28,46 @@ graph LR
 
 ## Deploy
 
+### Published images (CI)
+
+The two runtime images are published by the CI pipeline, not by manual pushes:
+
+- **Image references:**
+  - `ghcr.io/stardome-technology/stardome-sead-explorer/explorer-api`
+  - `ghcr.io/stardome-technology/stardome-sead-explorer/explorer-ui`
+  Both are public packages — pulling needs no `docker login`.
+- **Tag policy:**
+  - git tag `vX.Y.Z` → `:X.Y.Z` (immutable release tag)
+  - push to `main` → `:latest`
+  - feature branches publish nothing, so `:latest` always means "last
+    deliberate build on `main`". Deployed nodes should pin `:X.Y.Z` rather
+    than follow `:latest`.
+- **Supported architectures:** `linux/amd64` and `linux/arm64`. Every
+  published tag is a multi-arch manifest list, so `docker pull` resolves the
+  correct image on each host automatically.
+- Every published tag passes a Critical vulnerability gate
+  (Trivy `--severity CRITICAL --exit-code 1` against the pushed digest).
+
 ### Prerequisites
 
 - Docker + Docker Compose plugin
 - A running SEAD stack (see [stardome-sead](https://github.com/Stardome-technology/stardome-sead))
 
-### Production deploy
+### Production deploy (pull-and-run)
 
 ```bash
 # Ensure sead-network exists (only needed if running standalone without the
 # SEAD stack; the SEAD stack auto-creates this network at startup)
 docker network create sead-network 2>/dev/null || true
 
-# Create .env with your configuration
-# See reference below for all variables
+# Configuration — docker-compose.remote.yml reads `env_file: .env` (repo root).
+# Copy the example and edit; at minimum SEAD_CORE_URL and DATABASE_URL are
+# required (compose refuses to start without them — see Configuration below).
+# DATABASE_URL must match the bundled db service credentials:
+#   postgresql://explorer:***@sead-explorer-db:5432/sead_explorer
+cp .env.example .env && $EDITOR .env
+
+# Pull and run
 docker compose -f docker-compose.remote.yml pull
 docker compose -f docker-compose.remote.yml up -d
 
@@ -49,34 +75,51 @@ docker compose -f docker-compose.remote.yml up -d
 curl http://127.0.0.1:8086/health
 curl http://127.0.0.1:3000/
 
+# Refresh to the newest published build
+docker compose -f docker-compose.remote.yml pull \
+  && docker compose -f docker-compose.remote.yml up -d
+```
+
+The compose file tracks `:latest`; to pin an immutable release, edit the two
+`image:` lines to the desired `:X.Y.Z` tag before pulling.
+
 ## Public ports to open
 
 For an integrator deploying the explorer, these ports must be reachable from
 browsers / monitoring:
 
-- **`8086/tcp`** — FastAPI backend (`/health`, `/api/v1/*`, `/metrics`)
-- **`3000/tcp`** — React UI (served via nginx)
+| Service | Published port | Internal | Notes |
+|---------|----------------|----------|-------|
+| UI (nginx) | `3000` → `80` | — | browse `http://<host>:3000/` |
+| API (FastAPI) | `8086` → `8086` | `/health`, `/api/v1/*`, `/metrics` | |
+| PostgreSQL | not published | `5432` on `sead-network` | reachable only from the API |
 
-These are the only public ports. The explorer reaches sead-core, edge-service,
-storage-gateway, and verifier over the Docker network internally; those service
-ports should **not** be exposed publicly. If the UI and API are only used
-locally, both can stay closed to the internet.
-```
+`8086/tcp` and `3000/tcp` are the only public ports. The explorer reaches
+sead-core, edge-service, storage-gateway, and verifier over the Docker network
+internally; those service ports should **not** be exposed publicly. If the UI
+and API are only used locally, both can stay closed to the internet.
 
 ### Configuration
+
+Create a `.env` file (copy from `.env.example` in this repo). The compose file
+passes these through to the API container (defaults shown are the compose
+defaults):
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `SEAD_CORE_URL` | Yes | — | gateway HTTPS endpoint (all C++ services reached via gateway) |
-| `DATABASE_URL` | Yes | — | PostgreSQL connection string |
+| `DATABASE_URL` | Yes | — | PostgreSQL connection string; must match the bundled db service (`postgresql://explorer:***@sead-explorer-db:5432/sead_explorer`) |
 | `OBSERVER_ORG_ID` | Yes | — | Observer organization identity |
 | `OBSERVER_NODE_ID` | Yes | — | Observer node identity |
-| `EDGE_SERVICE_URL` | No | — | edge-service endpoint (via gateway) |
-| `STORAGE_GATEWAY_URL` | No | — | storage-gateway endpoint (via gateway) |
-| `VERIFIER_URL` | No | — | verifier/auth endpoint (collapsed into gateway) |
-| `SEAD_AUTH_SECRET` | No | — | Shared secret for gateway requests. The gateway requires a Bearer token on all endpoints except `/health`; set this to the gateway's `SEAD_AUTH_SECRET` so the frontier-walk ingestion is accepted. If empty, no Authorization header is sent (for gateways with auth disabled) |
+| `EDGE_SERVICE_URL` | No | `https://gateway:30080` | edge-service endpoint (via gateway) |
+| `STORAGE_GATEWAY_URL` | No | `https://gateway:30080` | storage-gateway endpoint (via gateway) |
+| `VERIFIER_URL` | No | `https://gateway:30080` | verifier/auth endpoint (collapsed into gateway) |
+| `SEAD_AUTH_SECRET` | No | — | Shared secret for gateway requests. The gateway requires a Bearer token on all endpoints except `/health`; set this to the gateway's `SEAD_AUTH_SECRET` so the frontier-walk ingestion is accepted. If empty, no Authorization header is sent (for gateways with auth disabled). Passed to the container via `env_file: .env` |
+| `SEAD_GATEWAY_TOKEN` | No | — | Legacy name passed by the compose `environment:` block; the API reads the gateway Bearer secret from `SEAD_AUTH_SECRET` (above) |
+| `SEAD_CA_CERT` | No | `/etc/explorer/certs/ca.crt` | Trust anchor for a self-signed/private-CA gateway TLS cert. A `./certs` directory is mounted read-only at `/etc/explorer/certs`; leave empty to use the system trust store |
+| `NODE_NAMES` | No | — | Maps human-readable node names to SEAD edge_id hex values. Format: `NAME=hex,NAME=hex` (comma-separated `name=edge_id_hex` pairs) |
 | `IPFS_API_URL` | No | `https://ipfs.stardome.cloud` | IPFS node API endpoint |
-| `INGESTION_INTERVAL_SECONDS` | No | 5 | Polling interval |
+| `INGESTION_INTERVAL_SECONDS` | No | 2 | Polling interval |
 | `LOG_LEVEL` | No | INFO | Logging level |
 
 #### Note about the SEAD Service URLs
